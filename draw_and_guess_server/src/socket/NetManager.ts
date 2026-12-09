@@ -5,6 +5,7 @@ const WS_SERVER_URL = process.env.WS_SERVER_URL ?? "ws://localhost:8765";
 
 export class NetManager {
     static socket = new WebSocket(WS_SERVER_URL);
+    static onPeerClose?: (addr: string) => void;
     static events = new EventManager();
 
     static {
@@ -22,7 +23,10 @@ export class NetManager {
                 return;
             }
 
-            console.log("Received:", parsed);
+            if (parsed?.system === "disconnect" && typeof parsed.from === "string" && !("message" in parsed)) {
+                this.onPeerClose?.(parsed.from);
+                return;
+            }
             const message = parsed?.message;
             if (typeof parsed?.from !== "string" || typeof message?.event !== "string") {
                 console.warn("Ignored malformed message:", parsed);
@@ -49,7 +53,6 @@ export class NetManager {
             const jsonMsg = JSON.stringify(
                 { message: { event, data }, to: targets }
             );
-            console.log("Send:", jsonMsg);
             this.socket.send(jsonMsg);
         }
     }
