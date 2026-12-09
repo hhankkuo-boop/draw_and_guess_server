@@ -1,23 +1,39 @@
+import WebSocket from "ws";
 import { EventManager } from "./EventManager.js";
 
+const WS_SERVER_URL = process.env.WS_SERVER_URL ?? "ws://localhost:8765";
+
 export class NetManager {
-    static socket = new WebSocket("ws://localhost:8765");
+    static socket = new WebSocket(WS_SERVER_URL);
     static events = new EventManager();
 
     static {
         NetManager.socket.onopen = () => {
-            console.log("WebSocket connected");
+            console.log(`WebSocket connected (${WS_SERVER_URL})`);
         };
 
-        NetManager.socket.onmessage = (event: MessageEvent) => {
-            const parsed = JSON.parse(event.data);
+        NetManager.socket.onmessage = (event: WebSocket.MessageEvent) => {
+            const raw = typeof event.data === "string" ? event.data : event.data.toString();
+            let parsed: any;
+            try {
+                parsed = JSON.parse(raw);
+            } catch {
+                console.log("Received non-JSON message:", raw);
+                return;
+            }
+
             console.log("Received:", parsed);
-            const message = parsed.message;
+            const message = parsed?.message;
+            if (typeof parsed?.from !== "string" || typeof message?.event !== "string") {
+                console.warn("Ignored malformed message:", parsed);
+                return;
+            }
+
             this.events.emit(parsed.from, message.event, message.data);
         };
 
-        NetManager.socket.onerror = (event: Event) => {
-            console.error("WebSocket error:", event);
+        NetManager.socket.onerror = (event: WebSocket.ErrorEvent) => {
+            console.error("WebSocket error:", event.message ?? event);
         };
 
         NetManager.socket.onclose = () => {
@@ -32,7 +48,7 @@ export class NetManager {
         } else {
             const jsonMsg = JSON.stringify(
                 { message: { event, data }, to: targets }
-            )
+            );
             console.log("Send:", jsonMsg);
             this.socket.send(jsonMsg);
         }
@@ -44,6 +60,15 @@ export class NetManager {
 
     static off(event: string, callback: (sender: string, data: any) => void) {
         this.events.off(event, callback);
+    }
+
+    static close(): void {
+        if (
+            this.socket.readyState === WebSocket.OPEN ||
+            this.socket.readyState === WebSocket.CONNECTING
+        ) {
+            this.socket.close();
+        }
     }
 
     private static async waitForConnection(): Promise<void> {

@@ -1,12 +1,12 @@
 # draw_and_guess_server
 
-你畫我猜 後端(Node.js + TypeScript + Express + Socket.IO)
+你畫我猜 後端(Node.js + TypeScript + WebSocket)
 
 ## 啟動
 
 ```sh
 npm install
-npm run dev     # 開發模式,預設 http://localhost:3000
+npm run dev     # 開發模式,預設連線至 ws://localhost:8765 (可用 WS_SERVER_URL 指定)
 npm run build   # 編譯到 dist/
 ```
 
@@ -28,7 +28,7 @@ src/
 ├─ index.ts              啟動 server
 ├─ models/               核心 Class: Player / Room / Game
 ├─ protocol/             事件名稱與封包型別
-├─ socket/handlers.ts    Socket.IO 事件收發
+├─ socket/               WebSocket 通訊(NetManager / EventManager / handlers.ts)
 ├─ services/             RoomManager / WordService / HintService / ScoreService / Broadcast
 └─ data/words.json       題庫
 ```

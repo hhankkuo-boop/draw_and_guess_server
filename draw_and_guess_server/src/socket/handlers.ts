@@ -6,9 +6,8 @@ import { NetManager } from "./NetManager.js";
 
 export function registerHandlers(): void {
     NetManager.on("Hello!", (sender, data) => {
-        NetManager.send("Hello, Too!", data, [sender])
+        NetManager.send("Hello, Too!", data, [sender]);
     });
-    NetManager.on(ClientEvent.CreateRoom, (sender, data) => { });
     // TODO @彭于誠: 依下列事件呼叫 services
     NetManager.on(ClientEvent.CreateRoom, (sender, data) => { }); // CreateRoomReq → RoomJoinedRes 或 ErrorRes
     NetManager.on(ClientEvent.JoinRoom, (sender, data) => { });   // JoinRoomReq → RoomJoinedRes 或 ErrorRes
