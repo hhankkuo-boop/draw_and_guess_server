@@ -14,12 +14,8 @@ export const ServerEvent = {
     RoomJoined: "roomJoined",
     PlayerList: "playerList",
     StateChanged: "stateChanged",
-    WordChoices: "wordChoices", // 只傳給畫圖者
-    Hint: "hint",               // 字數/部分字母提示
+    UpdateHint: "updateHint",   // 字數/部分字母提示
     Draw: "draw",               // 轉發給其他人
     Chat: "chat",
-    GuessCorrect: "guessCorrect",
-    RoundEnd: "roundEnd",
-    GameEnd: "gameEnd",
     Error: "error",
 } as const;
