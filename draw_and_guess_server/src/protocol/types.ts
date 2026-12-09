@@ -1,48 +1,44 @@
-/**
- * 封包型別。負責人:彭于誠。需與前端 src/models/types.ts 保持一致。
- */
+/** API 1209. Connection IDs are internal and never part of a player packet. */
 export enum GameState {
-    waitingRoom = "waitingRoom",
-    selecting = "selecting",
-    drawing = "drawing",
-    revealing = "revealing",
-    awarding = "awarding",
+    waitingRoom = "waiting", selecting = "selecting", drawing = "drawing",
+    revealing = "settling", awarding = "awarding",
 }
-
-// 沒有公開房間,只有「房號」:4 位數字字串 "0001" ~ "9999"
-export const ROOM_ID_PATTERN = /^\d{4}$/;
 export const NAME_MAX_LENGTH = 12;
-
-export type CreateRoomReq = { nickname: string };
-export type JoinRoomReq = { nickname: string; roomId: string };
-export type RoomJoinedRes = { roomId: string; isHost: boolean };
-
+export const ROOM_ID_PATTERN = /^\d{4}$/;
 export enum ErrorCode {
-    invalidName = "invalidName",       // 名字空白或過長
-    invalidRoomId = "invalidRoomId",   // 房號格式不是 0001~9999
-    roomNotFound = "roomNotFound",     // 房號不存在
-    roomFull = "roomFull",
-    gameStarted = "gameStarted",       // 遊戲已開始,不能加入
-    nameTaken = "nameTaken",           // 同房間已有相同名字
-    roomsExhausted = "roomsExhausted", // 9999 個房號都用完
+    invalidName = "NICKNAME_INVALID", invalidRoomId = "INVALID_ROOM_ID",
+    roomNotFound = "ROOM_NOT_FOUND", roomFull = "ROOM_FULL", gameStarted = "GAME_STARTED",
+    roomsExhausted = "ROOMS_EXHAUSTED", notHost = "NOT_HOST", tooFew = "NOT_ENOUGH_PLAYERS",
+    invalidPacket = "INVALID_PACKET", invalidAction = "INVALID_ACTION",
 }
-export type ErrorRes = { code: ErrorCode; message: string };
-
-export type PlayerInfo = { id: string; nickname: string; score: number; isDrawer: boolean };
-export type ChatMessage = { sender: string; content: string; isAnswer: boolean };
-
-export type StateChangedRes = { state: GameState; countDown: number; drawerId?: string };
-export type WordChoicesRes = { words: string[] };
-export type SelectWordReq = { word: string };
-export type HintRes = { hint: string }; // 例如 "_ _ 蘋 _"
-
-// TODO @彭于誠 @魏晨名: 設計繪圖資料格式(筆畫點、顏色、粗細、填滿、清除)
-export type DrawData = {
-    type: "stroke" | "fill" | "clear";
-    color?: string;
-    width?: number;
-    points?: { x: number; y: number }[];
-};
-
-export type ScoreItem = { id: string; nickname: string; score: number; delta: number };
-export type RoundEndRes = { answer: string; scores: ScoreItem[] };
+export type Point = { x: number; y: number };
+export type DrawData =
+    | { type: "stroke"; tool: "pen" | "eraser"; color: string; size: number; points: Point[] }
+    | { type: "fill"; color: string; point: Point }
+    | { type: "clear" };
+export type InternalPlayerInfo = { id: string; nickname: string; score: number; isDrawer: boolean };
+export type PlayerInfo = { nickname: string; score: number; isDrawer: boolean; isHost: boolean; hasGuessed: boolean; rank: number };
+export type CreateRoomReq = { nickname: string };
+export type JoinRoomReq = CreateRoomReq & { roomId: string };
+export type RoomJoinedRes = { roomId: string; isHost: boolean; players: PlayerInfo[] };
+export type WordChoice = { index: number; word: string };
+export type ChatMessage = { kind: "player"; from: string; text: string } | { kind: "room" | "game"; text: string };
+type StateFields = { round: 1 | 2; timer: { remainingSec: number }; hint: string; players: PlayerInfo[] };
+export type StateChangedRes = StateFields & (
+    | { state: GameState.waitingRoom }
+    | { state: GameState.selecting; isDrawer: true; wordChoices: WordChoice[] }
+    | { state: GameState.selecting; isDrawer: false; drawerNickname: string }
+    | { state: GameState.drawing; isDrawer: true; canvas: "open" }
+    | { state: GameState.drawing; isDrawer: false }
+    | { state: GameState.revealing; scores: { nickname: string; delta: number }[]; canvas?: "close" }
+    | { state: GameState.awarding; ranking: { rank: number; nickname: string; score: number }[] }
+);
+export interface ClientToServerEvents {
+    createRoom: CreateRoomReq; joinRoom: JoinRoomReq; startGame: undefined;
+    selectWord: { index: number }; draw: DrawData; chat: { text: string };
+}
+export interface ServerToClientEvents {
+    roomJoined: RoomJoinedRes; updatePlayers: { players: PlayerInfo[] }; stateChanged: StateChangedRes;
+    updateHint: { hint: string }; draw: DrawData; chat: ChatMessage; error: { code: ErrorCode; message?: string };
+}
+export type Send = <E extends keyof ServerToClientEvents>(id: string, event: E, data: ServerToClientEvents[E]) => void;

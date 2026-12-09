@@ -13,8 +13,8 @@ export const MIN_PLAYERS = 2;
 
 export class Game {
     state: GameState = GameState.waitingRoom;
-    round = 0;          // 目前第幾回合(從 1 開始)
-    totalRounds = 0;    // 本場總回合數(開始時=玩家數,每人畫一次)
+    round: 1 | 2 = 1;
+    readonly totalRounds = 2;
     drawerId = "";
     answer = "";
     wordChoices: string[] = [];
@@ -35,10 +35,17 @@ export class Game {
     start(): boolean {
         if (!this.canStart()) return false;
         this.room.players.forEach((p) => p.resetAll());
-        this.drawerQueue = [...this.room.players.keys()];
-        this.totalRounds = this.drawerQueue.length;
-        this.round = 0;
+        this.shuffleDrawers();
+        this.round = 1;
         return this.nextRound();
+    }
+
+    private shuffleDrawers(): void {
+        this.drawerQueue = [...this.room.players.keys()];
+        for (let i = this.drawerQueue.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [this.drawerQueue[i], this.drawerQueue[j]] = [this.drawerQueue[j], this.drawerQueue[i]];
+        }
     }
 
     /**
@@ -50,11 +57,14 @@ export class Game {
         while (this.drawerQueue.length > 0 && !this.room.players.has(this.drawerQueue[0])) {
             this.drawerQueue.shift();
         }
-        if (this.drawerQueue.length === 0 || this.room.size < MIN_PLAYERS) {
+        if (this.room.size < MIN_PLAYERS || (this.drawerQueue.length === 0 && this.round === 2)) {
             this.end();
             return false;
         }
-        this.round += 1;
+        if (!this.drawerQueue.length) {
+            this.round = 2;
+            this.shuffleDrawers();
+        }
         this.room.players.forEach((p) => p.resetRound());
         this.drawerId = this.drawerQueue.shift()!;
         this.room.players.get(this.drawerId)!.isDrawer = true;
@@ -131,8 +141,7 @@ export class Game {
     /** 回到等待房間,準備重新開始 */
     reset(): void {
         this.state = GameState.waitingRoom;
-        this.round = 0;
-        this.totalRounds = 0;
+        this.round = 1;
         this.drawerId = "";
         this.answer = "";
         this.wordChoices = [];

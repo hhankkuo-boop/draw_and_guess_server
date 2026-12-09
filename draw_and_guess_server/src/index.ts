@@ -1,24 +1,20 @@
-/**
- * 啟動後端邏輯服務。負責人:郭奇翰
- *
- * 環境變數:
- *   WS_SERVER_URL  底層 WebSocket Relay Server 位址,預設 ws://localhost:8765
- */
-import { registerHandlers } from "./socket/handlers.js";
 import { NetManager } from "./socket/NetManager.js";
+import { GameHandlers } from "./socket/handlers.js";
+import { ClientEvent } from "./protocol/events.js";
 
-registerHandlers();
-
-NetManager.send("!Register Server", null, null).catch((err) => {
-    console.error("Failed to register server:", err instanceof Error ? err.message : err);
+const handlers = new GameHandlers((addr, event, data) => {
+    NetManager.send(event, data, [addr]).catch(err => console.error("Relay send failed:", err));
 });
-
-// 優雅關閉
-function shutdown(): void {
-    console.log("Shutting down...");
-    NetManager.close();
-    process.exit(0);
+for (const event of Object.values(ClientEvent)) {
+    NetManager.on(event, (sender, data) => handlers.receive(sender, event, data));
 }
-
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+NetManager.on("Hello!", (sender, data) => {
+    NetManager.send("Hello, Too!", data, [sender]).catch(console.error);
+});
+// A client may explicitly leave only its own session. Abrupt closes require a relay notification.
+NetManager.on("disconnect", sender => handlers.disconnect(sender));
+NetManager.onPeerClose = sender => handlers.disconnect(sender);
+NetManager.socket.addEventListener("close", () => handlers.close());
+NetManager.send("!Register Server", null, null).catch(err => console.error("Relay registration failed:", err.message));
+process.once("SIGINT", () => NetManager.close());
+process.once("SIGTERM", () => NetManager.close());

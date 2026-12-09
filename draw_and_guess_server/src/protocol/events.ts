@@ -1,5 +1,5 @@
 /**
- * Socket.IO 事件名稱。負責人:彭于誠(與前端魏晨名確認)
+ * WebSocket 遊戲事件名稱。負責人:彭于誠(與前端魏晨名確認)
  */
 export const ClientEvent = {
     CreateRoom: "createRoom",   // 首頁「Create Room」:帶 nickname,系統產生 0001~9999 房號
@@ -12,7 +12,7 @@ export const ClientEvent = {
 
 export const ServerEvent = {
     RoomJoined: "roomJoined",
-    PlayerList: "playerList",
+    UpdatePlayers: "updatePlayers",
     StateChanged: "stateChanged",
     UpdateHint: "updateHint",   // 字數/部分字母提示
     Draw: "draw",               // 轉發給其他人
