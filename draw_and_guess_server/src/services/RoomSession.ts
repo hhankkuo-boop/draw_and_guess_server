@@ -37,7 +37,7 @@ export class RoomSession {
         switch (g.state) {
             case S.waitingRoom: return { ...common, state: S.waitingRoom };
             case S.selecting: return isDrawer
-                ? { ...common, state: S.selecting, isDrawer: true, wordChoices: g.wordChoices.map((word, i) => ({ index: i + 1, word })) }
+                ? { ...common, state: S.selecting, isDrawer: true, hint: "Choose a word to draw.", wordChoices: g.wordChoices.map((word, i) => ({ index: i + 1, word })) }
                 : { ...common, state: S.selecting, isDrawer: false, drawerNickname: this.room.getPlayer(g.drawerId)!.nickname };
             case S.drawing: return isDrawer ? { ...common, state: S.drawing, isDrawer: true, canvas: "open" }
                 : { ...common, state: S.drawing, isDrawer: false };
@@ -78,7 +78,7 @@ export class RoomSession {
             choices.push(...WordService.pickChoices(3 - choices.length, new Set(choices)));
         }
         this.game.setWordChoices(choices);
-        this.hint = "等待繪畫者選題";
+        this.hint = "Waiting for the artist to choose a word.";
         this.schedule(this.seconds.selecting, () => this.select(this.game.drawerId, 1));
     }
     select(id: string, index: number) {
@@ -106,7 +106,7 @@ export class RoomSession {
             this.game.markGuessed(player.id);
             player.addScore(ScoreService.guesserScore(this.game.elapsedMs(), this.seconds.drawing * 1000));
             this.room.getPlayer(this.game.drawerId)?.addScore(ScoreService.drawerScore(1));
-            this.announce("game", viewer => displayName(player, viewer) + "答對了！");
+            this.announce("game", viewer => displayName(player, viewer) + " guessed the word!");
             this.updatePlayers();
             if (this.game.allGuessed()) this.settle();
             return;
@@ -137,8 +137,8 @@ export class RoomSession {
     afterLeave(player: Player, wasHost: boolean) {
         this.updatePlayers();
         const newHost = this.room.getPlayer(this.room.hostId);
-        this.announce("room", viewer => player.nickname + "離開了房間" +
-            (wasHost && newHost ? "，" + displayName(newHost, viewer) + "成為新房主" : ""));
+        this.announce("room", viewer => player.nickname + " left the room." +
+            (wasHost && newHost ? " " + displayName(newHost, viewer) + " is now the host." : ""));
         if (this.room.size === 1) {
             if (this.game.state !== S.awarding) this.award();
         } else if (this.game.state === S.drawing || this.game.state === S.selecting) {

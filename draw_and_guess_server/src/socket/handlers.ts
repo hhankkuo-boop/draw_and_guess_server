@@ -27,7 +27,7 @@ export class GameHandlers {
             if (event === "createRoom") session.publishState();
             else {
                 session.updatePlayers();
-                session.announce("room", viewer => player.nickname + (viewer === id ? "(You)" : "") + "加入了房間");
+                session.announce("room", viewer => player.nickname + (viewer === id ? "(You)" : "") + " joined the room.");
             }
             return;
         }
