@@ -1,7 +1,7 @@
 /**
  * 玩家。負責人:郭奇翰
  */
-import type { PlayerInfo } from "../protocol/types.js";
+import type { InternalPlayerInfo } from "../protocol/types.js";
 
 export class Player {
     score = 0;
@@ -31,7 +31,7 @@ export class Player {
     }
 
     /** 轉成傳給前端的資料 */
-    toInfo(): PlayerInfo {
+    toInfo(): InternalPlayerInfo {
         return {
             id: this.id,
             nickname: this.nickname,

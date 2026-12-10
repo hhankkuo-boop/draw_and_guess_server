@@ -2,12 +2,15 @@
 
 你畫我猜 後端(Node.js + TypeScript + WebSocket)
 
+[你畫我猜 API：遊戲事件、封包與畫布格式](docs/API.md)
+
 ## 啟動
 
 ```sh
-npm install
+npm ci
 npm run dev     # 開發模式,預設連線至 ws://localhost:8765 (可用 WS_SERVER_URL 指定)
 npm run build   # 編譯到 dist/
+npm test        # 遊戲流程與封包測試
 ```
 
 ## 分工與檔案對應
@@ -40,11 +43,15 @@ src/
   - **Join Room**:輸入房號加入已存在的房間。
 - **沒有公開房間**、沒有自動配對。
 - 事件:`createRoom`(`{nickname}`)、`joinRoom`(`{nickname, roomId}`),成功回 `roomJoined`,失敗回 `error`(`ErrorCode`,見 `protocol/types.ts`)。
-- 無法加入的情況:房號格式錯、房間不存在、房間已滿、遊戲已開始、名字重複。
+- 無法加入的情況:房號格式錯、房間不存在、房間已滿、遊戲已開始、暱稱不合法。允許同名，以連線識別區分。
 
 ## 遊戲狀態(對應前端 GameState)
 
-`waitingRoom → selecting → drawing → revealing → awarding`
+`waiting → selecting → drawing → settling → awarding`
+
+先執行隊友 socket_server 的 main.py，再啟動遊戲後端。兩輪遊戲中，每輪每人隨機輪流畫一次，2～10 人開局。
+
+已建置後，可執行 `node test/relay-smoke.mjs <socket_server/main.py 的路徑>`。測試會在本機臨時連接埠啟動該 relay、遊戲後端和兩個測試客戶端。
 
 ## Git 流程
 

@@ -3,7 +3,7 @@
  */
 import { Player } from "./Player.js";
 import { Game } from "./Game.js";
-import type { PlayerInfo } from "../protocol/types.js";
+import type { InternalPlayerInfo } from "../protocol/types.js";
 
 export class Room {
     /** 依加入順序排列(Map 會保留插入順序) */
@@ -13,7 +13,7 @@ export class Room {
 
     constructor(
         public readonly id: string, // 4 位數房號 "0001" ~ "9999"
-        public readonly maxPlayers: number = 8,
+        public readonly maxPlayers: number = 10,
     ) {}
 
     get size(): number {
@@ -62,7 +62,7 @@ export class Room {
         return this.hostId === id;
     }
 
-    toPlayerInfos(): PlayerInfo[] {
+    toPlayerInfos(): InternalPlayerInfo[] {
         return [...this.players.values()].map((p) => p.toInfo());
     }
 }
