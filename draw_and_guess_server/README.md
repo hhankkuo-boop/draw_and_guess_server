@@ -2,7 +2,7 @@
 
 你畫我猜 後端(Node.js + TypeScript + WebSocket)
 
-[遊戲事件、封包與畫布格式](docs/API-1209.md)
+[你畫我猜 API：遊戲事件、封包與畫布格式](docs/API.md)
 
 ## 啟動
 
