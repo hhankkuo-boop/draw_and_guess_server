@@ -1,4 +1,4 @@
-/** API 1209. Connection IDs are internal and never part of a player packet. */
+/** Draw and Guess API. Connection IDs are internal and never part of a player packet. */
 export enum GameState {
     waitingRoom = "waiting", selecting = "selecting", drawing = "drawing",
     revealing = "settling", awarding = "awarding",
