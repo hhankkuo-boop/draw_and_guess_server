@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GameHandlers } from "../dist/socket/handlers.js";
+import { WordService } from "../dist/services/WordService.js";
+
+test("word bank provides unique, lowercase English drawing prompts", () => {
+    const words = WordService.all;
+    assert.ok(words.length >= 60); // Three choices per turn for two rounds of ten players.
+    assert.equal(new Set(words).size, words.length);
+    for (const word of words) assert.match(word, /^[a-z]+$/);
+});
 
 function setup(t, count = 2) {
     const sent = [];
@@ -14,6 +22,13 @@ function setup(t, count = 2) {
     for (let i = 1; i < count; i++) join(i);
     return { game, sent, call, last, join, roomId };
 }
+test("room notices use English and preserve player nicknames", t => {
+    const { game, last } = setup(t);
+    assert.equal(last("p0", "chat").text, "同名 joined the room.");
+    assert.equal(last("p1", "chat").text, "同名(You) joined the room.");
+    game.disconnect("p0");
+    assert.equal(last("p1", "chat").text, "同名 left the room. 同名(You) is now the host.");
+});
 test("capacity, duplicate nicknames, recipient-specific identity and errors", t => {
     const {call, last, join, roomId} = setup(t, 1);
     assert.match(roomId, /^(?!0000)\d{4}$/);
@@ -37,6 +52,8 @@ test("two rounds, private choices, answer routing, scores, deadlines and reset",
             const drawer = last("p0","stateChanged").isDrawer ? "p0" : "p1";
             const guesser = drawer === "p0" ? "p1" : "p0";
             const selecting = last(drawer,"stateChanged");
+            assert.equal(selecting.hint, "Choose a word to draw.");
+            assert.equal(last(guesser,"stateChanged").hint, "Waiting for the artist to choose a word.");
             assert.equal(selecting.round,round); assert.equal(selecting.state,"selecting");
             assert.equal(selecting.wordChoices.length,3);
             assert.equal(selecting.timer.remainingSec,15);
@@ -44,19 +61,25 @@ test("two rounds, private choices, answer routing, scores, deadlines and reset",
             drawers.add(drawer);
             call(guesser,"selectWord",{index:1}); assert.equal(last(guesser,"error").code,"INVALID_ACTION");
             call(drawer,"selectWord",{index:0}); assert.equal(last(drawer,"error").code,"INVALID_PACKET");
-            if (turn===0) t.mock.timers.tick(15000); else call(drawer,"selectWord",{index:1});
+            const selectedIndex = turn === 0 ? 1 : 3;
+            if (turn===0) t.mock.timers.tick(15000); else call(drawer,"selectWord",{index:selectedIndex});
             assert.equal(last(drawer,"stateChanged").canvas,"open");
             assert.ok(!("canvas" in last(guesser,"stateChanged")));
-            const answer=selecting.wordChoices[0].word;
+            const answer=selecting.wordChoices[selectedIndex-1].word;
+            assert.equal(last(guesser,"stateChanged").hint,Array(answer.length).fill("_").join(" "));
             const offset=sent.length;
             call(drawer,"chat",{text:answer}); assert.equal(sent.length,offset);
             t.mock.timers.tick(30000);
-            if ([...answer].length>1) assert.ok(last(guesser,"updateHint").hint.includes("_"));
-            call(guesser,"chat",{text:answer});
+            const hint = last(guesser,"updateHint").hint.split(" ");
+            assert.equal(hint.length, answer.length);
+            assert.equal(hint.filter(letter => letter !== "_").length, 1);
+            assert.ok(hint.every((letter, i) => letter === "_" || letter === answer[i]));
+            call(guesser,"chat",{text:" " + answer.toUpperCase() + " "});
             assert.equal(last(drawer,"stateChanged").state,"settling");
             assert.equal(last(drawer,"stateChanged").canvas,"close");
             assert.ok(!sent.slice(offset).some(m=>m.data.kind==="player" && m.data.text===answer));
             assert.equal(last(drawer,"chat").text,"answer:"+answer);
+            assert.ok(sent.slice(offset).some(m => m.id === guesser && m.data.text === "同名(You) guessed the word!"));
             assert.ok(last(drawer,"stateChanged").scores.some(p=>p.delta===20));
             t.mock.timers.tick(8000);
         }
