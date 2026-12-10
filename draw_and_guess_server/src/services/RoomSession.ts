@@ -12,7 +12,7 @@ export class RoomSession {
     private timer?: ReturnType<typeof setTimeout>;
     private hintTimer?: ReturnType<typeof setTimeout>;
     private deadline = 0;
-    private hint = "";
+    private drawingHint = "";
     private usedWords = new Set<string>();
     private initialScores = new Map<string, number>();
 
@@ -32,15 +32,15 @@ export class RoomSession {
     private state(viewer: string): StateChangedRes {
         const g = this.game;
         const common = { timer: { remainingSec: Math.max(0, Math.ceil((this.deadline - Date.now()) / 1000)) },
-            round: g.round, hint: this.hint, players: this.players(viewer) };
+            round: g.round, hint: g.state, players: this.players(viewer) };
         const isDrawer = viewer === g.drawerId;
         switch (g.state) {
             case S.waitingRoom: return { ...common, state: S.waitingRoom };
             case S.selecting: return isDrawer
-                ? { ...common, state: S.selecting, isDrawer: true, hint: "Choose a word to draw.", wordChoices: g.wordChoices.map((word, i) => ({ index: i + 1, word })) }
+                ? { ...common, state: S.selecting, isDrawer: true, wordChoices: g.wordChoices.map((word, i) => ({ index: i + 1, word })) }
                 : { ...common, state: S.selecting, isDrawer: false, drawerNickname: this.room.getPlayer(g.drawerId)!.nickname };
-            case S.drawing: return isDrawer ? { ...common, state: S.drawing, isDrawer: true, canvas: "open" }
-                : { ...common, state: S.drawing, isDrawer: false };
+            case S.drawing: return isDrawer ? { ...common, state: S.drawing, isDrawer: true, canvas: "open", hint: g.answer }
+                : { ...common, state: S.drawing, isDrawer: false, hint: this.drawingHint };
             case S.revealing: return { ...common, state: S.revealing, ...(isDrawer ? { canvas: "close" as const } : {}),
                 scores: [...this.room.players.values()].map(p => ({ nickname: displayName(p, viewer),
                     delta: p.score - (this.initialScores.get(p.id) ?? p.score) })) };
@@ -78,19 +78,20 @@ export class RoomSession {
             choices.push(...WordService.pickChoices(3 - choices.length, new Set(choices)));
         }
         this.game.setWordChoices(choices);
-        this.hint = "Waiting for the artist to choose a word.";
         this.schedule(this.seconds.selecting, () => this.select(this.game.drawerId, 1));
     }
     select(id: string, index: number) {
         const word = this.game.wordChoices[index - 1];
         if (!word || !this.game.selectWord(id, word)) return false;
         this.usedWords.add(word);
-        this.hint = HintService.initialHint(word);
+        this.drawingHint = HintService.initialHint(word);
         this.schedule(this.seconds.drawing, () => this.settle());
         this.hintTimer = setTimeout(() => {
-            if ([...word].length <= 1) return;
-            this.hint = HintService.revealMore(word, this.hint);
-            for (const target of this.room.players.keys()) this.send(target, "updateHint", { hint: this.hint });
+            if (Date.now() >= this.deadline || [...word].length <= 1) return;
+            this.drawingHint = HintService.revealMore(word, this.drawingHint);
+            for (const target of this.room.players.keys()) {
+                if (target !== this.game.drawerId) this.send(target, "updateHint", { hint: this.drawingHint });
+            }
         }, this.seconds.drawing * 500);
         return true;
     }
@@ -100,6 +101,7 @@ export class RoomSession {
         return true;
     }
     chat(player: Player, text: string) {
+        if (this.game.state === S.drawing && Date.now() >= this.deadline) this.settle();
         const drawing = this.game.state === S.drawing;
         if (drawing && player.isDrawer) return;
         if (this.game.isCorrectGuess(player.id, text)) {
@@ -112,7 +114,7 @@ export class RoomSession {
             return;
         }
         for (const target of this.room.players.values()) {
-            if (drawing && player.hasGuessed && (!target.hasGuessed || target.id === player.id)) continue;
+            if (drawing && player.hasGuessed && !target.hasGuessed) continue;
             this.send(target.id, "chat", { kind: "player", from: displayName(player, target.id), text });
         }
     }
@@ -129,7 +131,6 @@ export class RoomSession {
         this.schedule(this.seconds.awarding, () => {
             this.stop();
             this.game.reset();
-            this.hint = "";
             this.publishState();
             this.updatePlayers();
         });
@@ -140,8 +141,11 @@ export class RoomSession {
         this.announce("room", viewer => player.nickname + " left the room." +
             (wasHost && newHost ? " " + displayName(newHost, viewer) + " is now the host." : ""));
         if (this.room.size === 1) {
-            if (this.game.state !== S.awarding) this.award();
+            if (this.game.isPlaying() && this.game.state !== S.awarding) this.award();
         } else if (this.game.state === S.drawing || this.game.state === S.selecting) {
+            if (this.game.state === S.selecting && player.id === this.game.drawerId) {
+                this.announce("game", () => "The artist left before choosing a word. This turn was skipped.");
+            }
             if (player.id === this.game.drawerId || (this.game.state === S.drawing && this.game.allGuessed())) this.settle();
         }
     }

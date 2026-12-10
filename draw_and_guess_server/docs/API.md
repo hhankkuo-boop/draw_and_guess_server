@@ -232,7 +232,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 | `state` | GameState | 要切換到的狀態,見 3.2 |
 | `timer` | TimerInfo | 計時器,每個狀態都一定要帶 |
 | `round` | int | 目前是第幾輪,1 或 2 |
-| `hint` | string | 提示文字 |
+| `hint` | string | 繪畫中依收件者顯示題目或猜題提示。其他階段一律等於 `state`（`waiting`、`selecting`、`settling`、`awarding`）。 |
 | `players` | Array of Player | 完整玩家列表 |
 
 **各 state 的專屬欄位:**
@@ -248,7 +248,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 **補充說明:**
 
 - 可選文字只出現在繪畫者的 `selecting` 封包。需要逐人發送的狀態,後端對每位玩家各送一份內容不同的 `stateChanged`。
-- 正確答案不放在 `stateChanged`,由後端在進入 `settling` 時以 `chat`(`kind` 為 `game`)廣播答案訊息。
+- 只有繪畫者的 `drawing.hint` 會顯示完整題目。進入 `settling` 時，若本次已選題，後端以 `chat`（`kind` 為 `game`）向全房公布答案。
 - 從 `awarding` 回到 `waiting` 時,`waiting` 封包裡的 `players`(分數、排名)與 `round` 已回到初始(分數為 0、`round` 為 1)。
 
 以下範例的 `players` 以 `...` 省略。
@@ -256,7 +256,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 **waiting:**
 
 ```jsonc
-{ "state": "waiting", "timer": { "remainingSec": 0 }, "round": 1, "hint": "", "players": [ ... ] }
+{ "state": "waiting", "timer": { "remainingSec": 0 }, "round": 1, "hint": "waiting", "players": [ ... ] }
 ```
 
 **selecting(繪畫者收到):**
@@ -266,7 +266,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
   "state": "selecting",
   "timer": { "remainingSec": 15 },
   "round": 1,
-  "hint": "Choose a word to draw.",
+  "hint": "selecting",
   "players": [ ... ],
   "isDrawer": true,
   "wordChoices": [
@@ -284,7 +284,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
   "state": "selecting",
   "timer": { "remainingSec": 15 },
   "round": 1,
-  "hint": "Waiting for the artist to choose a word.",
+  "hint": "selecting",
   "players": [ ... ],
   "isDrawer": false,
   "drawerNickname": "小明"
@@ -293,12 +293,14 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 
 **drawing(繪畫者收到):**
 
+手動選字或 15 秒到時自動選第一個字後，繪畫者的 `hint` 都是完整題目。猜題者的 `hint` 則以底線顯示字數，例如 `_ _ _ _ _`。
+
 ```jsonc
 {
   "state": "drawing",
   "timer": { "remainingSec": 60 },
   "round": 1,
-  "hint": "_ _ _ _ _",
+  "hint": "apple",
   "players": [ ... ],
   "isDrawer": true,
   "canvas": "open"
@@ -312,7 +314,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
   "state": "settling",
   "timer": { "remainingSec": 8 },
   "round": 1,
-  "hint": "_ p _ _ _",
+  "hint": "settling",
   "players": [ ... ],
   "scores": [
     { "nickname": "小華", "delta": 10 },
@@ -329,7 +331,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
   "state": "awarding",
   "timer": { "remainingSec": 10 },
   "round": 2,
-  "hint": "",
+  "hint": "awarding",
   "players": [ ... ],
   "ranking": [
     { "rank": 1, "nickname": "小華", "score": 40 },
@@ -350,7 +352,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 
 ### 5.5 updateHint
 
-對象:全房間。提示文字更新時送出,不切換狀態。
+繪圖時間過半時，若題目至少有兩個字母，後端只對猜題者送出 `updateHint`，揭露一個字母。繪畫者繼續顯示完整題目。
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
@@ -405,7 +407,7 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 2. 玩家 B、C 送出 `joinRoom`,收到 `roomJoined`(`isHost` 為 `false`),全房間收到 `updatePlayers`。
 3. 房主送出 `startGame`,每位玩家收到各自的 `stateChanged`(selecting),`round` 為 1。
 4. 繪畫者送出 `selectWord`(帶編號,或計時結束自動選字),全房間收到 `stateChanged`(drawing),繪畫者的封包帶 `canvas` 為 `open`。
-5. 繪畫者持續送出 `draw`,其餘玩家收到轉發的 `draw`,並用 `chat` 猜答案;有人答對時全房間收到答對訊息與 `updatePlayers`;提示文字變動時收到 `updateHint`。
+5. 繪畫者持續送出 `draw`，其餘玩家收到轉發的 `draw`，並用 `chat` 猜答案。有人答對時全房間收到答對訊息與 `updatePlayers`。提示文字變動時，猜題者收到 `updateHint`。
 6. 全員答對或計時結束,全房間收到 `stateChanged`(settling)(含加分表)與正確答案訊息,繪畫者的封包帶 `canvas` 為 `close`。
 7. 後端判斷:回 selecting、進第 2 輪(selecting,`round` 為 2)或頒獎。
 8. 兩輪結束後全房間收到 `stateChanged`(awarding),之後分數與輪數回到初始,回到 waiting。
@@ -414,11 +416,13 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 
 ## 7. chat 處理規則
 
+猜題以後端處理 `chat` 時的繪畫截止時間為準。截止前答對才計分。到達或超過截止時間時，後端先結算，該訊息依結算階段的一般聊天規則處理。
+
 | 狀態 | 傳送者 | 後端處理 |
 | --- | --- | --- |
 | drawing | 猜題者(尚未答對) | 比對答案。答對:廣播答對訊息(`chat` 的 `game`)給全房間,記分並送 `updatePlayers`,不廣播原文。答錯:才當普通訊息廣播。全員答對則結束 drawing |
 | drawing | 繪畫者 | 不轉發,避免洩漏答案 |
-| drawing | 已答對的猜題者 | 只轉給其他已答對的人,避免洩漏答案 |
+| drawing | 已答對的猜題者 | 只傳給同房已答對的猜題者，包含發言者本人 |
 | 其他狀態 | 任何人 | 當一般聊天,轉發給所有人 |
 
 後端也會主動送出 `chat`:`kind` 為 `room` 的房間訊息(加入、離開、房主更換),以及 `kind` 為 `game` 的遊戲訊息(答對、正確答案等)。
@@ -431,10 +435,11 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 
 | 情況 | 後端動作 |
 | --- | --- |
-| 斷線後只剩一人(優先) | 送出 `stateChanged`(awarding,含計時器),之後分數與輪數回到初始,回到 waiting |
+| 等待室只剩一人 | 維持 waiting，可立即讓新玩家加入 |
+| 已開局後只剩一人(優先) | 進入 awarding 並送出排名，之後重設分數與輪數，回到 waiting。若已在 awarding，沿用原倒數 |
 | 任一玩家斷線 | 從「尚未畫過」名單移除;送出 `updatePlayers`(完整列表),並廣播房間訊息(`chat` 的 `room`) |
 | 房主斷線 | 同上;任何狀態都立即指定其餘玩家中最早加入的人為新房主(`updatePlayers` 中該玩家的 `isHost` 為 `true`),並廣播房間訊息 |
-| 繪畫者斷線 | 直接送出 `stateChanged`(settling),再依名單與輪數判斷 selecting、第 2 輪或 awarding |
+| 繪畫者離房後仍有至少兩人 | 進入 `settling`，之後依名單與輪數推進。若畫家在選字時離房，後端以遊戲聊天公告跳過本次作畫，該次無答案、無人加分。 |
 
 ---
 

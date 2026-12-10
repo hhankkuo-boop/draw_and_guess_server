@@ -29,6 +29,16 @@ test("room notices use English and preserve player nicknames", t => {
     game.disconnect("p0");
     assert.equal(last("p1", "chat").text, "同名 left the room. 同名(You) is now the host.");
 });
+test("a lone waiting host can immediately accept a new player and start", t => {
+    const { game, call, join, last } = setup(t);
+    game.disconnect("p1");
+    assert.equal(last("p0", "stateChanged").state, "waiting");
+    assert.equal(last("p0", "stateChanged").hint, "waiting");
+    assert.equal(last("p0", "updatePlayers").players.length, 1);
+    join(2);
+    call("p0", "startGame");
+    assert.equal(last("p2", "stateChanged").state, "selecting");
+});
 test("capacity, duplicate nicknames, recipient-specific identity and errors", t => {
     const {call, last, join, roomId} = setup(t, 1);
     assert.match(roomId, /^(?!0000)\d{4}$/);
@@ -52,8 +62,8 @@ test("two rounds, private choices, answer routing, scores, deadlines and reset",
             const drawer = last("p0","stateChanged").isDrawer ? "p0" : "p1";
             const guesser = drawer === "p0" ? "p1" : "p0";
             const selecting = last(drawer,"stateChanged");
-            assert.equal(selecting.hint, "Choose a word to draw.");
-            assert.equal(last(guesser,"stateChanged").hint, "Waiting for the artist to choose a word.");
+            assert.equal(selecting.hint, "selecting");
+            assert.equal(last(guesser,"stateChanged").hint, "selecting");
             assert.equal(selecting.round,round); assert.equal(selecting.state,"selecting");
             assert.equal(selecting.wordChoices.length,3);
             assert.equal(selecting.timer.remainingSec,15);
@@ -66,16 +76,20 @@ test("two rounds, private choices, answer routing, scores, deadlines and reset",
             assert.equal(last(drawer,"stateChanged").canvas,"open");
             assert.ok(!("canvas" in last(guesser,"stateChanged")));
             const answer=selecting.wordChoices[selectedIndex-1].word;
+            assert.equal(last(drawer, "stateChanged").hint, answer);
             assert.equal(last(guesser,"stateChanged").hint,Array(answer.length).fill("_").join(" "));
             const offset=sent.length;
             call(drawer,"chat",{text:answer}); assert.equal(sent.length,offset);
             t.mock.timers.tick(30000);
+            assert.deepEqual(sent.slice(offset).filter(m => m.event === "updateHint").map(m => m.id), [guesser]);
             const hint = last(guesser,"updateHint").hint.split(" ");
             assert.equal(hint.length, answer.length);
             assert.equal(hint.filter(letter => letter !== "_").length, 1);
             assert.ok(hint.every((letter, i) => letter === "_" || letter === answer[i]));
             call(guesser,"chat",{text:" " + answer.toUpperCase() + " "});
             assert.equal(last(drawer,"stateChanged").state,"settling");
+            assert.equal(last(drawer,"stateChanged").hint,"settling");
+            assert.equal(last(guesser,"stateChanged").hint,"settling");
             assert.equal(last(drawer,"stateChanged").canvas,"close");
             assert.ok(!sent.slice(offset).some(m=>m.data.kind==="player" && m.data.text===answer));
             assert.equal(last(drawer,"chat").text,"answer:"+answer);
@@ -86,11 +100,55 @@ test("two rounds, private choices, answer routing, scores, deadlines and reset",
         assert.equal(drawers.size,2);
     }
     assert.equal(last("p0","stateChanged").state,"awarding");
+    assert.equal(last("p0","stateChanged").hint,"awarding");
     assert.equal(last("p0","stateChanged").ranking[0].rank,1);
     t.mock.timers.tick(10000);
     const waiting=last("p0","stateChanged");
     assert.equal(waiting.state,"waiting"); assert.equal(waiting.round,1);
+    assert.equal(waiting.hint,"waiting");
     assert.ok(waiting.players.every(p=>p.score===0));
+});
+for (const elapsed of [59999, 60000, 61000]) {
+    test(`guess processed at ${elapsed} ms uses the server deadline`, t => {
+        t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+        const { call, last, sent } = setup(t);
+        call("p0", "startGame");
+        const drawer = last("p0", "stateChanged").isDrawer ? "p0" : "p1";
+        const guesser = drawer === "p0" ? "p1" : "p0";
+        const word = last(drawer, "stateChanged").wordChoices[0].word;
+        call(drawer, "selectWord", { index: 1 });
+        // Advance the clock without running the timeout callback.
+        t.mock.timers.setTime(1000 + elapsed);
+        call(guesser, "chat", { text: word });
+        const result = last(guesser, "stateChanged");
+        assert.equal(result.state, "settling");
+        const guesserScore = result.players.find(p => !p.isDrawer).score;
+        const drawerScore = result.players.find(p => p.isDrawer).score;
+        assert.equal(guesserScore, elapsed < 60000 ? 10 : 0);
+        assert.equal(drawerScore, elapsed < 60000 ? 20 : 0);
+        t.mock.timers.tick(0);
+        assert.equal(sent.filter(m => m.id === guesser && m.data.state === "settling").length, 1);
+    });
+}
+test("artist leaving during selection skips the turn and advances to the next artist", t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+    const { game, call, last, sent } = setup(t, 3);
+    call("p0", "startGame");
+    const members = ["p0", "p1", "p2"];
+    const drawer = members.find(id => last(id, "stateChanged").isDrawer);
+    game.disconnect(drawer);
+    for (const id of members.filter(id => id !== drawer)) {
+        const result = last(id, "stateChanged");
+        assert.equal(result.state, "settling");
+        assert.equal(result.hint, "settling");
+        assert.ok(result.scores.every(p => p.delta === 0));
+        assert.match(last(id, "chat").text, /turn was skipped/);
+    }
+    assert.ok(!sent.some(m => m.data.text?.startsWith("answer:")));
+    t.mock.timers.tick(8000);
+    const next = members.filter(id => id !== drawer).map(id => last(id, "stateChanged"));
+    assert.ok(next.every(s => s.state === "selecting" && s.hint === "selecting"));
+    assert.equal(next.filter(s => s.isDrawer).length, 1);
 });
 test("canvas packets are validated, room-scoped and sent in order; guessed chat stays private", t => {
     const {call,last,sent,game} = setup(t,4);
@@ -113,7 +171,10 @@ test("canvas packets are validated, room-scoped and sent in order; guessed chat 
     call(drawer,"draw",{...actions[2],point:{x:2,y:0}}); assert.equal(last(drawer,"error").code,"INVALID_PACKET");
     call(g1,"chat",{text:word}); call(g2,"chat",{text:word});
     const start=sent.length; call(g1,"chat",{text:"private"});
-    assert.deepEqual(sent.slice(start).map(m=>m.id),[g2]);
+    assert.deepEqual(sent.slice(start), [
+        { id: g1, event: "chat", data: { kind: "player", from: "同名(You)", text: "private" } },
+        { id: g2, event: "chat", data: { kind: "player", from: "同名", text: "private" } },
+    ]);
     game.disconnect(drawer);
     assert.equal(last(g3,"stateChanged").state,"settling");
     game.disconnect(g1); game.disconnect(g2);
