@@ -7,9 +7,10 @@ import { parseDraw, record } from "../protocol/draw.js";
 export class GameHandlers {
     private players = new Map<string, Player>();
     private sessions = new Map<string, RoomSession>();
-    constructor(private send: Send, private seconds = phaseSeconds) {}
+    constructor(private send: Send, private seconds = phaseSeconds) { }
 
     receive(id: string, event: string, data: unknown) {
+        console.log(id, event, data)
         const error = (code: Err) => this.send(id, "error", { code });
         if (event === "createRoom" || event === "joinRoom") {
             if (this.players.has(id)) return error(Err.invalidAction);
