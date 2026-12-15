@@ -74,16 +74,30 @@ export class RoomSession {
     private selecting() {
         this.initialScores = new Map([...this.room.players].map(([id, p]) => [id, p.score]));
         let choices = WordService.pickChoices(3, this.usedWords);
-        if (choices.length < 3) {
-            choices.push(...WordService.pickChoices(3 - choices.length, new Set(choices)));
+        if (choices.length === 0) {
+            this.usedWords.clear();
+            choices = WordService.pickChoices();
         }
+        for (const word of choices) this.usedWords.add(word);
         this.game.setWordChoices(choices);
-        this.schedule(this.seconds.selecting, () => this.select(this.game.drawerId, 1));
+        this.schedule(this.seconds.selecting, () => this.autoSelect());
+    }
+    private autoSelect() {
+        if (this.game.autoSelectWord()) this.startDrawing();
     }
     select(id: string, index: number) {
+        if (this.game.state !== S.selecting || id !== this.game.drawerId) return false;
+        if (Date.now() >= this.deadline) {
+            this.autoSelect();
+            return false;
+        }
         const word = this.game.wordChoices[index - 1];
         if (!word || !this.game.selectWord(id, word)) return false;
-        this.usedWords.add(word);
+        this.startDrawing();
+        return true;
+    }
+    private startDrawing() {
+        const word = this.game.answer;
         this.drawingHint = HintService.initialHint(word);
         this.schedule(this.seconds.drawing, () => this.settle());
         this.hintTimer = setTimeout(() => {
@@ -93,7 +107,6 @@ export class RoomSession {
                 if (target !== this.game.drawerId) this.send(target, "updateHint", { hint: this.drawingHint });
             }
         }, this.seconds.drawing * 500);
-        return true;
     }
     draw(player: Player, data: DrawData) {
         if (this.game.state !== S.drawing || player.id !== this.game.drawerId) return false;

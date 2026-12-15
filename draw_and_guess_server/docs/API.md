@@ -160,9 +160,10 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
 | --- | --- | --- |
 | `index` | int | 從 `selecting` 的 `wordChoices` 中選的編號 |
 
-- 條件:繪畫者、在 `selecting`。
+- 每次選字，後端從剩餘至少 3 個可用單字的類別中等機率抽 1 類，再從該類隨機抽 3 個不同的字。整場兩輪內，已列為選項的字都會排除，新的一場重新抽取。
+- 只有當前畫家能在 `selecting` 階段選字，編號為 1、2、3。只有畫家收到候選字。
 - 成功:進入 `drawing`。
-- 繪畫者沒有選時,計時器結束由後端自動選字並直接進入 `drawing`。
+- 以後端的 15 秒截止時間為準。到期自動選第一個字並進入 `drawing`，逾時送到的選字無法覆蓋結果。
 
 ### 4.5 draw
 
@@ -271,8 +272,8 @@ WebSocket relay 遊戲事件規格。前端 → 後端 6 種事件,後端 → �
   "isDrawer": true,
   "wordChoices": [
     { "index": 1, "word": "apple" },
-    { "index": 2, "word": "bicycle" },
-    { "index": 3, "word": "penguin" }
+    { "index": 2, "word": "banana" },
+    { "index": 3, "word": "pizza" }
   ]
 }
 ```
