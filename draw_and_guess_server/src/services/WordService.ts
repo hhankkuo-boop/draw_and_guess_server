@@ -4,23 +4,30 @@
 import words from "../data/words.json" with { type: "json" };
 
 export class WordService {
-    static all: string[] = words;
+    private static readonly categories = Object.values(words);
+    static readonly all = this.categories.flat();
 
-    // TODO @徐育聖: pickChoices(n = 3) 隨機抽三個不重複的字(避免本場已用過的)
+    // 先等機率抽一個能湊齊選項的類別，再從類別內不放回抽字。
     static pickChoices(
         choiceCount = 3,
         usedWords: ReadonlySet<string> = new Set(),
     ): string[] {
 
-        const availableWords = this.all.filter((candidateWord) => !usedWords.has(candidateWord));
-        const choices: string[] = [];
-        const numberOfChoices = Math.min(Math.max(0, Math.floor(choiceCount)), availableWords.length);
+        const count = Math.floor(choiceCount);
+        if (count < 1) return [];
 
-        for (let choiceIndex = 0; choiceIndex < numberOfChoices; choiceIndex += 1) {
+        const eligible = this.categories
+            .map(category => category.filter(word => !usedWords.has(word)))
+            .filter(category => category.length >= count);
+        if (!eligible.length) return [];
+
+        const availableWords = eligible[Math.floor(Math.random() * eligible.length)];
+        const choices: string[] = [];
+        while (choices.length < count) {
             const randomChoiceIndex = Math.floor(Math.random() * availableWords.length);
             choices.push(availableWords.splice(randomChoiceIndex, 1)[0]);
         }
-        
+
         return choices;
     }
 }

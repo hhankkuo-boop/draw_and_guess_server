@@ -2,12 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GameHandlers } from "../dist/socket/handlers.js";
 import { WordService } from "../dist/services/WordService.js";
+import wordBank from "../src/data/words.json" with { type: "json" };
 
 test("word bank provides unique, lowercase English drawing prompts", () => {
     const words = WordService.all;
+    assert.deepEqual(words, Object.values(wordBank).flat());
     assert.ok(words.length >= 60); // Three choices per turn for two rounds of ten players.
     assert.equal(new Set(words).size, words.length);
     for (const word of words) assert.match(word, /^[a-z]+$/);
+});
+
+test("skip categories with fewer than three unused words", () => {
+    const remaining = [...wordBank.food.slice(0, 3), ...wordBank.animals.slice(0, 2)];
+    const used = new Set(WordService.all.filter(word => !remaining.includes(word)));
+    assert.deepEqual(new Set(WordService.pickChoices(3, used)), new Set(remaining.slice(0, 3)));
+    used.add(remaining[0]);
+    assert.deepEqual(WordService.pickChoices(3, used), []);
 });
 
 function setup(t, count = 2) {
@@ -52,6 +62,45 @@ test("capacity, duplicate nicknames, recipient-specific identity and errors", t 
     assert.ok(mine.every(p=>p.rank===1 && !("id" in p)));
     call("p1","startGame"); assert.equal(last("p1","error").code,"NOT_HOST");
 });
+test("ten players get 20 same-category sets without repeating any of the 60 choices", t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+    const { call, last } = setup(t, 10);
+    const players = Array.from({ length: 10 }, (_, i) => "p" + i);
+    const seen = new Set();
+    call("p0", "startGame");
+    for (let turn = 0; turn < 20; turn++) {
+        const drawer = players.find(id => last(id, "stateChanged").isDrawer);
+        const choices = last(drawer, "stateChanged").wordChoices;
+        assert.deepEqual(choices.map(c => c.index), [1, 2, 3]);
+        assert.ok(Object.values(wordBank).some(group => choices.every(c => group.includes(c.word))));
+        for (const choice of choices) {
+            assert.ok(!seen.has(choice.word));
+            seen.add(choice.word);
+        }
+        const index = turn % 3 + 1;
+        call(drawer, "selectWord", { index });
+        assert.equal(last(drawer, "stateChanged").hint, choices[index - 1].word);
+        t.mock.timers.tick(60000);
+        t.mock.timers.tick(8000);
+    }
+    assert.equal(seen.size, 60);
+    assert.equal(last("p0", "stateChanged").state, "awarding");
+});
+
+test("a late choice cannot override the first word while the timeout callback is pending", t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+    const { call, last, sent } = setup(t);
+    call("p0", "startGame");
+    const drawer = last("p0", "stateChanged").isDrawer ? "p0" : "p1";
+    const first = last(drawer, "stateChanged").wordChoices[0].word;
+    t.mock.timers.setTime(16000);
+    call(drawer, "selectWord", { index: 3 });
+    t.mock.timers.tick(0);
+    assert.equal(last(drawer, "error").code, "INVALID_ACTION");
+    assert.equal(last(drawer, "stateChanged").hint, first);
+    assert.equal(sent.filter(m => m.id === drawer && m.data.state === "drawing").length, 1);
+});
+
 test("two rounds, private choices, answer routing, scores, deadlines and reset", t => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
     const {call,last,sent} = setup(t);
